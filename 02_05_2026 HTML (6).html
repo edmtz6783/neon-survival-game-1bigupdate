@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Neon Survival: Omega King - Made by Edward Martinez</title>
+    <style>
+        :root { --neon: #00f2ff; --pink: #ff00ff; --gold: #ffd700; --dark: #050505; --red: #ff0044; }
+        body { margin: 0; background: var(--dark); color: white; font-family: 'Courier New', monospace; overflow: hidden; }
+        canvas { display: block; position: absolute; z-index: 1; }
+        .overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; text-align: center; }
+        .hidden { display: none !important; }
+        h1 { font-size: 50px; text-shadow: 0 0 20px var(--neon); color: var(--neon); margin: 10px; }
+        .btn { padding: 12px 25px; background: rgba(0,242,255,0.1); border: 2px solid var(--neon); color: var(--neon); cursor: pointer; font-weight: bold; margin: 5px; min-width: 160px; z-index: 110; position: relative; }
+        .btn:hover { background: var(--neon); color: black; box-shadow: 0 0 25px var(--neon); }
+        .btn:disabled { border-color: #333; color: #333; cursor: not-allowed; }
+        #credits { position: absolute; bottom: 15px; left: 15px; color: var(--neon); font-weight: bold; z-index: 200; }
+        .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; padding: 20px; max-height: 400px; overflow-y: auto; width: 80%; border: 1px solid var(--neon); background: rgba(0,0,0,0.5); }
+        #bossBar { width: 80%; height: 20px; border: 2px solid white; position: absolute; top: 20px; left: 10%; display: none; z-index: 60; }
+        #bossFill { height: 100%; background: var(--red); width: 100%; }
+        #ui { position: absolute; top: 20px; left: 20px; pointer-events: none; z-index: 50; }
+        #xpBar { width: 250px; height: 12px; border: 1px solid var(--neon); background: #111; }
+        #xpFill { height: 100%; background: var(--neon); width: 0%; }
+    </style>
+</head>
+<body onclick="initAudio()">
+
+    <div id="credits">MADE BY EDWARD MARTINEZ</div>
+    <div id="bossBar"><div id="bossFill"></div></div>
+
+    <div id="ui" class="hidden">
+        <h2 id="lvlStatus">LVL 1</h2>
+        <div id="xpBar"><div id="xpFill"></div></div>
+        <div id="moneyDisplay" style="color: #00ff88;">CASH: $0</div>
+        <div id="hpDisplay">HP: 100%</div>
+    </div>
+
+    <!-- MAIN MENU -->
+    <div id="menu" class="overlay">
+        <h1>NEON SURVIVAL</h1>
+        <p style="color:var(--neon)">OMEGA EDITION BY EDWARD MARTINEZ</p>
+        <button class="btn" onclick="showScreen('levelSelect')">MISSIONS (200)</button>
+        <button class="btn" onclick="showScreen('charMenu')">CHARACTER</button>
+        <button class="btn" onclick="showScreen('shop')">BLACK MARKET</button>
+        <button class="btn" onclick="showScreen('settings')">SYSTEM/SAVE</button>
+        <div style="margin-top:20px; padding:10px; border:1px dashed var(--pink); color:var(--pink);">
+            NEON SURVIVAL 2 COMING SOON...
+            <br><button class="btn" style="border-color:var(--pink); color:var(--pink); min-width:auto; margin-top:5px;" onclick="alert('SNEAK PEEK: THE CYBER-KNIGHT\nWeapon: Plasma Blade\nPower: Blink Dash')">SNEAK PEEK</button>
+        </div>
+    </div>
+
+    <!-- CHAR MENU -->
+    <div id="charMenu" class="overlay hidden">
+        <h1>WARDROBE</h1>
+        <div id="skinGrid" class="grid"></div>
+        <button class="btn" onclick="showScreen('menu')">BACK</button>
+    </div>
+
+    <!-- LEVEL SELECT -->
+    <div id="levelSelect" class="overlay hidden">
+        <h1>SELECT MISSION</h1>
+        <div id="levelGrid" class="grid"></div>
+        <button class="btn" onclick="showScreen('menu')">BACK</button>
+    </div>
+
+    <!-- SHOP -->
+    <div id="shop" class="overlay hidden">
+        <h1>BLACK MARKET</h1>
+        <p>WALLET: $<span id="shopCash">0</span></p>
+        <div id="shopGrid" class="grid"></div>
+        <button class="btn" onclick="showScreen('menu')">BACK</button>
+    </div>
+
+    <!-- SETTINGS -->
+    <div id="settings" class="overlay hidden">
+        <h1>SYSTEM</h1>
+        <button class="btn" onclick="exportSave()">GET TRANSFER CODE</button>
+        <button class="btn" onclick="importSave()">ENTER TRANSFER CODE</button>
+        <button class="btn" onclick="toggleHardcoreMode()">TOGGLE HARDCORE (5x CASH)</button>
+        <button class="btn" onclick="resetGame()" style="color:red; border-color:red;">WIPE SAVE</button>
+        <button class="btn" onclick="showScreen('menu')">BACK</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    let audioCtx, player, enemies = [], bullets = [], gameRunning = false, currentLvl = 1, boss = null, score = 0;
+    let keys = {}, mousePos = {x:0, y:0}, lastFrameTime = 0;
+
+    const Skins = [
+        { id: 'default', name: 'Standard', color: '#00f2ff' },
+        { id: 'pink', name: 'Pink', color: '#ff00ff' },
+        { id: 'gold', name: 'Gold', color: '#ffd700' },
+        { id: 'king', name: 'OMEGA KING', color: '#ffd700' }
+    ];
+
+    const Items = [
+        { id: 'gatling', name: 'Gatling', price: 500, desc: '5x Fire Rate' },
+        { id: 'speed', name: 'Turbo', price: 300, desc: 'Speed Boost' },
+        { id: 'shield', name: 'Armor', price: 600, desc: 'Extra HP' }
+    ];
+
+    let state = JSON.parse(localStorage.getItem('edwardFinalSave')) || {
+        money: 0, unlockedLevel: 1, inventory: [], skins: ['default'], activeSkin: 'default', fps: 60, hardcore: false
+    };
+
+    function save() { localStorage.setItem('edwardFinalSave', JSON.stringify(state)); }
+    function exportSave() { prompt("Copy transfer code:", btoa(JSON.stringify(state))); }
+    function importSave() { let c = prompt("Paste code:"); if(c){state = JSON.parse(atob(c)); save(); location.reload();}}
+
+    function showScreen(id) {
+        initAudio();
+        document.querySelectorAll('.overlay').forEach(s => s.classList.add('hidden'));
+        if(id==='levelSelect') renderLevels();
+        if(id==='charMenu') renderSkins();
+        if(id==='shop') renderShop();
+        let t = document.getElementById(id); if(t) t.classList.remove('hidden');
+    }
+
+    function renderLevels() {
+        const g = document.getElementById('levelGrid'); g.innerHTML = '';
+        for(let i=1; i<=200; i++){
+            const b = document.createElement('button'); b.className = 'btn';
+            b.innerText = i; if(i > state.unlockedLevel) b.disabled = true;
+            b.onclick = () => startMission(i); g.appendChild(b);
+        }
+    }
+
+    function renderSkins() {
+        const g = document.getElementById('skinGrid'); g.innerHTML = '';
+        Skins.forEach(s => {
+            const unlocked = state.skins.includes(s.id);
+            const b = document.createElement('button'); b.className = 'btn';
+            b.innerText = unlocked ? (state.activeSkin === s.id ? "ACTIVE" : s.name) : "LOCKED";
+            if(unlocked) b.onclick = () => { state.activeSkin = s.id; save(); renderSkins(); };
+            g.appendChild(b);
+        });
+    }
+
+    function renderShop() {
+        const g = document.getElementById('shopGrid'); g.innerHTML = '';
+        document.getElementById('shopCash').innerText = state.money;
+        Items.forEach(item => {
+            const owned = state.inventory.includes(item.id);
+            const b = document.createElement('button'); b.className = 'btn';
+            b.innerHTML = `${item.name}<br>${owned ? 'OWNED' : '$'+item.price}`;
+            if(!owned) b.onclick = () => { if(state.money >= item.price){ state.money -= item.price; state.inventory.push(item.id); save(); renderShop(); }};
+            g.appendChild(b);
+        });
+    }
+
+    function startMission(lvl) {
+        currentLvl = lvl; canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+        let isKing = state.activeSkin === 'king';
+        player = { x: canvas.width/2, y: canvas.height/2, speed: state.inventory.includes('speed') ? 8 : 5, hp: state.hardcore ? 1 : (state.inventory.includes('shield') ? 10 : 5), fireRate: isKing ? 5 : 10, timer: 0 };
+        enemies = []; bullets = []; boss = null; score = 0; gameRunning = true;
+        document.getElementById('bossBar').style.display = (lvl === 200) ? 'block' : 'none';
+        if(lvl === 200) boss = { x: canvas.width/2, y: 150, hp: 5000, maxHp: 5000, angle: 0 };
+        document.getElementById('ui').classList.remove('hidden'); showScreen('none'); requestAnimationFrame(loop);
+    }
+
+    function shoot() {
+        let isGatling = state.inventory.includes('gatling');
+        let a = Math.atan2(mousePos.y-player.y, mousePos.x-player.x);
+        let count = isGatling ? 3 : 1;
+        for(let i=0; i<count; i++){
+            bullets.push({ x: player.x, y: player.y, vx: Math.cos(a + (i-count/2)*0.1)*12, vy: Math.sin(a + (i-count/2)*0.1)*12, color: state.activeSkin === 'king' ? '#ffd700' : 'white' });
+        }
+    }
+
+    function loop(time) {
+        if(!gameRunning) return;
+        if(time - lastFrameTime < 1000/state.fps) { requestAnimationFrame(loop); return; }
+        lastFrameTime = time;
+
+        ctx.fillStyle = "#050505"; ctx.fillRect(0,0,canvas.width, canvas.height);
+        
+        if(keys['w']) player.y -= player.speed; if(keys['s']) player.y += player.speed;
+        if(keys['a']) player.x -= player.speed; if(keys['d']) player.x += player.speed;
+
+        ctx.fillStyle = Skins.find(s=>s.id === state.activeSkin).color;
+        ctx.fillRect(player.x-15, player.y-15, 30, 30);
+
+        player.timer++; if(player.timer % player.fireRate === 0) shoot();
+
+        if(boss) {
+            boss.angle += 0.05; ctx.fillStyle = "#ff0044";
+            ctx.save(); ctx.translate(boss.x, boss.y); ctx.rotate(boss.angle); ctx.fillRect(-60, -60, 120, 120); ctx.restore();
+            document.getElementById('bossFill').style.width = (boss.hp/boss.maxHp*100)+"%";
+        }
+
+        if(Math.random() < 0.02 + (currentLvl*0.001)) enemies.push({ x: Math.random()*canvas.width, y: -20, speed: 2 + currentLvl/50, hp: 1 + Math.floor(currentLvl/50) });
+        
+        enemies.forEach((e, i) => {
+            let a = Math.atan2(player.y-e.y, player.x-e.x);
+            e.x += Math.cos(a)*e.speed; e.y += Math.sin(a)*e.speed;
+            ctx.fillStyle = "#ff0044"; ctx.fillRect(e.x-10, e.y-10, 20, 20);
+            if(Math.hypot(player.x-e.x, player.y-e.y) < 25) { player.hp--; enemies.splice(i, 1); if(player.hp<=0){gameRunning=false; showScreen('menu');}}
+        });
+
+        bullets.forEach((b, bi) => {
+            b.x += b.vx; b.y += b.vy; ctx.fillStyle = b.color; ctx.fillRect(b.x, b.y, 5, 5);
+            if(boss && Math.hypot(boss.x-b.x, boss.y-b.y) < 60) { boss.hp -= 10; bullets.splice(bi, 1); if(boss.hp<=0) win(); }
+            enemies.forEach((e, ei) => {
+                if(Math.hypot(e.x-b.x, e.y-b.y) < 20) { e.hp--; bullets.splice(bi, 1); if(e.hp<=0){ enemies.splice(ei, 1); score++; if(!boss && score > 20+currentLvl*2) win(); }}});
+        });
+
+        document.getElementById('lvlStatus').innerText = "MISSION " + currentLvl;
+        document.getElementById('moneyDisplay').innerText = "CASH: $" + state.money;
+        document.getElementById('hpDisplay').innerText = "HP: " + player.hp;
+        document.getElementById('xpFill').style.width = Math.min(100, (score/(20+currentLvl*2))*100) + "%";
+        requestAnimationFrame(loop);
+    }
+
+    function win() {
+        gameRunning = false; 
+        if(currentLvl === 200) { alert("GOOD JOB I LOVE ALL OF YALL THAT PLAY MY GAME!"); if(!state.skins.includes('king')) state.skins.push('king'); }
+        if(currentLvl === state.unlockedLevel && state.unlockedLevel < 200) state.unlockedLevel++;
+        state.money += currentLvl * (state.hardcore ? 250 : 50); save(); showScreen('levelSelect');
+    }
+
+    function toggleHardcoreMode() { state.hardcore = !state.hardcore; save(); alert("Hardcore: " + (state.hardcore ? "ON" : "OFF")); }
+    window.addEventListener('mousemove', e => { mousePos.x = e.clientX; mousePos.y = e.clientY; });
+    window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+    window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+    function initAudio() { if(!audioCtx) audioCtx = new AudioContext(); if(audioCtx.state==='suspended') audioCtx.resume(); }
+    function resetGame() { if(confirm("Wipe everything?")) { localStorage.clear(); location.reload(); }}
+    showScreen('menu');
+</script>
+</body>
+</html>
